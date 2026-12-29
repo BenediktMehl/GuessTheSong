@@ -10,7 +10,17 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            browsers: chromium firefox
+            projects: --project chromium --project firefox
+          - os: macos-15
+            browsers: webkit
+            projects: --project webkit
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -26,12 +36,12 @@ jobs:
       - run: npm run check --prefix frontend
       - run: npm test --prefix frontend -- --run
       - run: npx tsc --noEmit -p e2e
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:e2e
+      - run: npx playwright install --with-deps ${{ matrix.browsers }}
+      - run: npm run test:e2e -- ${{ matrix.projects }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.os }}
           path: e2e/test-results/
           retention-days: 7
 
