@@ -161,21 +161,65 @@ test('Spotify PKCE, automatic pause and host-only answer with mocked account', a
   await page.route('https://accounts.spotify.com/api/token', (route) =>
     route.fulfill({ json: { access_token: 'test', expires_in: 3600 } })
   );
+  let playing = false;
+  let position = 25000;
+  let track = 'Testtitel';
+  let delay = 0;
   await page.route('https://api.spotify.com/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     commands.push(path);
-    return route.fulfill({ json: { item: { name: 'Testtitel', artists: [{ name: 'Probe' }] } } });
+    if (path === '/v1/me/player') {
+      if (delay && --delay === 0) track = 'Neuer Song';
+      return route.fulfill({
+        json: {
+          device: { id: 'speaker', name: 'Box', is_active: true },
+          progress_ms: position,
+          is_playing: playing,
+          item: {
+            uri: `spotify:track:${track}`,
+            name: track,
+            duration_ms: 180000,
+            artists: [{ name: 'Probe' }],
+          },
+        },
+      });
+    }
+    expect(url.searchParams.get('device_id')).toBe('speaker');
+    if (path.endsWith('/play')) playing = true;
+    if (path.endsWith('/pause')) playing = false;
+    if (path.endsWith('/seek')) position = Number(url.searchParams.get('position_ms'));
+    if (path.endsWith('/next')) delay = 3;
+    return route.fulfill({ status: 204 });
   });
   await page.getByText('Spotify steuern').click();
   await button(page, 'Spotify verbinden').click();
-  await expect(page.getByText('Spotify · verbunden')).toBeVisible();
+  await expect(page.getByText('Spotify · Box')).toBeVisible();
   const a = await guest(browser, url, 'Ada');
   await button(page, 'Spiel starten').click();
   await expect.poll(() => commands).toContain('/v1/me/player/play');
   await button(a, 'BUZZ!').tap();
+  await expect(button(page, 'Abspielen')).toBeVisible();
   await expect(page.getByText(/Testtitel/)).toBeVisible();
   await expect(a.getByText(/Testtitel/)).toHaveCount(0);
   expect(commands).toContain('/v1/me/player/pause');
+  await button(page, '+10 s').tap();
+  await expect(page.getByText(/Position · 0:35/)).toBeVisible();
+  await button(page, '−10 s').tap();
+  await expect(page.getByText(/Position · 0:25/)).toBeVisible();
+  await page.getByRole('slider').press('Home');
+  await expect(page.getByText(/Position · 0:00/)).toBeVisible();
+  await button(page, '✓ Richtig').click();
+  await page.getByRole('button', { name: /Letzten Song wiederholen/ }).click();
+  await expect(button(page, 'Pause')).toBeVisible();
+  expect(position).toBe(0);
+  await expect(a.locator('h1')).toHaveText('Du +1');
+  await button(page, 'Nächster Song →').click();
+  await expect(page.locator('.player h3')).toHaveText('Neuer Song · Probe');
+  expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(1);
+  await page.reload();
+  await expect(page.locator('.player h3')).toHaveText('Neuer Song · Probe');
+  expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(1);
 });
 
 test('silent suspension during a turn and recovery without another scan', async ({

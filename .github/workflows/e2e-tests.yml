@@ -14,13 +14,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - suite: direct
             browsers: chromium firefox
             projects: --project chromium --project firefox
-          - os: macos-15
+          - suite: relay
             browsers: webkit
             projects: --project webkit
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -37,11 +37,27 @@ jobs:
       - run: npm test --prefix frontend -- --run
       - run: npx tsc --noEmit -p e2e
       - run: npx playwright install --with-deps ${{ matrix.browsers }}
+      # Hosted runners may have no usable mDNS host candidates. Exercise
+      # genuine WebRTC via an isolated TURN relay on the runner itself.
+      - name: Configure a runner-local WebRTC relay
+        if: matrix.suite == 'relay'
+        run: |
+          sudo apt-get install -y coturn gstreamer1.0-nice
+          sudo systemctl stop coturn
+          address=$(hostname -I | awk '{print $1}')
+          password=$(openssl rand -hex 16)
+          turnserver -n --no-cli --no-tls --no-dtls --no-multicast-peers \
+            --listening-ip="$address" --relay-ip="$address" --realm=localhost \
+            --lt-cred-mech --user="test:$password" --no-stdout-log \
+            --denied-peer-ip=0.0.0.0-255.255.255.255 --allowed-peer-ip="$address" \
+            --log-file="$RUNNER_TEMP/turn.log" --pidfile="$RUNNER_TEMP/turn.pid" &
+          echo "VITE_TEST_TURN=$address" >> "$GITHUB_ENV"
+          echo "VITE_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
       - run: npm run test:e2e -- ${{ matrix.projects }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-traces-${{ matrix.os }}
+          name: playwright-traces-${{ matrix.suite }}
           path: e2e/test-results/
           retention-days: 7
 

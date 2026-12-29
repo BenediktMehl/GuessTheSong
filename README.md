@@ -18,7 +18,9 @@
 
 Manuelle Wiedergabe funktioniert ohne Konto. Optional kann der Host Spotify Premium über Spotify Connect steuern. Die Playlist in Spotify auf dem gewünschten Gerät starten, beim ersten Lied pausieren und in der Lobby **Spotify steuern** öffnen. Das Spiel steuert das aktive Gerät und zeigt die Lösung nur dem Host. Bei einem Fehler lässt sich manuell weiterspielen.
 
-Für OAuth mit PKCE die öffentliche Client-ID als `SPOTIFY_CLIENT_ID` in der rootseitigen `.env.local` oder in der GitHub-Umgebung `Production` hinterlegen. Niemals ein Client-Secret ins Frontend einbauen. Als Redirect-URI exakt die jeweilige Startseite einschließlich des abschließenden Schrägstrichs registrieren.
+Die Host-Ansicht zeigt den von Spotify bestätigten Titel und das aktive Gerät. Mit **−10 s**, **+10 s** oder dem Regler lässt sich der Song vor- und zurückspulen. Nach der Auflösung startet **Letzten Song wiederholen** denselben Titel erneut, ohne das Ergebnis zu ändern. Falls Spotify inzwischen weitergesprungen ist, braucht die Wiederholung eine Playlist oder ein Album als Kontext. Bei einem unbestätigten Titelwechsel prüft der Host den Zustand erneut und überspringt keinen zweiten Song auf Verdacht.
+
+Für OAuth mit PKCE die öffentliche Client-ID als `SPOTIFY_CLIENT_ID` in der im Projektstamm gespeicherten `.env.local` oder in der GitHub-Umgebung `Production` hinterlegen. Niemals ein Client-Secret ins Frontend einbauen. Als Redirect-URI exakt die jeweilige Startseite einschließlich des abschließenden Schrägstrichs registrieren.
 
 - Lokal `http://127.0.0.1:5173/`
 - Pages `https://benediktmehl.github.io/GuessTheSong/`

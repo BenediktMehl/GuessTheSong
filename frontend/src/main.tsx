@@ -14,7 +14,8 @@ import {
   setBuzzerSoundMuted,
 } from './game/player/buzzerSound';
 import { randomKey, read, save, validCode, volatile } from './game/storage';
-import { callback, Music } from './Music';
+import { Music } from './Music';
+import { callback } from './spotify';
 
 const base = location.origin + location.pathname;
 function go(hash = '') {

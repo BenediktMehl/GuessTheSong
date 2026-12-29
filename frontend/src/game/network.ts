@@ -5,9 +5,26 @@ import { randomKey, read, restore, save } from './storage';
 export type View = { game?: Game; id?: string; status: string; ready: boolean; rejected?: boolean };
 export type Session = { code: string; name?: string };
 type Update = (view: View) => void;
+const relay = import.meta.env.VITE_TEST_TURN;
 const options: PeerOptions =
   import.meta.env.VITE_TEST_SIGNAL === 'local'
-    ? { host: '127.0.0.1', port: 9010, secure: false, config: { iceServers: [] } }
+    ? {
+        host: '127.0.0.1',
+        port: 9010,
+        secure: false,
+        config: relay
+          ? {
+              iceTransportPolicy: 'relay',
+              iceServers: [
+                {
+                  urls: `turn:${relay}:3478`,
+                  username: 'test',
+                  credential: import.meta.env.VITE_TEST_PASSWORD,
+                },
+              ],
+            }
+          : { iceServers: [] },
+      }
     : {};
 const timeout = 12000;
 const room = (code: string) => `gms2-${code}`;
