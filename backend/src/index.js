@@ -81,7 +81,7 @@ ws.on('connection', (ws) => {
 if (process.env.NODE_ENV !== 'test' || process.env.E2E_TEST === 'true') {
   httpServer.listen(PORT, HOST, () => {
     const protocol = USE_TLS ? 'wss' : 'ws';
-    logger.info(`GuessTheSong backend listening on ${protocol}://${HOST}:${PORT}`);
+    logger.info(`Legacy backend listening on ${protocol}://${HOST}:${PORT}`);
   });
 }
 

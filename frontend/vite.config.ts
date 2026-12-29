@@ -1,7 +1,6 @@
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
@@ -99,12 +98,13 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, repoRoot, '');
 
   return {
+    base: process.env.PAGES_BASE || '/',
     envDir: repoRoot,
     define: {
       // Make SPOTIFY_CLIENT_ID available in frontend code (Vite only exposes VITE_* vars by default)
       // This replaces import.meta.env.SPOTIFY_CLIENT_ID at build time with the actual value
       'import.meta.env.SPOTIFY_CLIENT_ID': JSON.stringify(
-        env.SPOTIFY_CLIENT_ID || process.env.SPOTIFY_CLIENT_ID || ''
+        env.SPOTIFY_CLIENT_ID || loadEnv(mode, frontendDir).VITE_SPOTIFY_CLIENT_ID || ''
       ),
     },
     server: {
@@ -122,7 +122,6 @@ export default defineConfig(({ mode }) => {
     plugins: [
       buzzerSoundsManifestPlugin(),
       react(),
-      tailwindcss(),
       {
         name: 'app-config-html-transform',
         transformIndexHtml(html) {
@@ -138,21 +137,22 @@ export default defineConfig(({ mode }) => {
         injectRegister: null, // Explicitly disable service worker registration script injection
         selfDestroying: true, // Unregister service worker on update
         manifest: {
+          lang: 'de',
           name: appConfig.displayName,
           short_name: appConfig.shortName,
           description: appConfig.description,
-          theme_color: '#22223b',
-          background_color: '#f2e9e4',
+          theme_color: '#19182a',
+          background_color: '#f6f3eb',
           display: 'standalone',
-          start_url: '/',
+          start_url: './',
           icons: [
             {
-              src: '/icon-192x192.png',
+              src: 'icon-192x192.png',
               sizes: '192x192',
               type: 'image/png',
             },
             {
-              src: '/icon-512x512.png',
+              src: 'icon-512x512.png',
               sizes: '512x512',
               type: 'image/png',
             },

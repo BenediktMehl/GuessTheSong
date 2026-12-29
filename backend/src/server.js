@@ -156,7 +156,7 @@ function handleHttpRequest(req, res) {
 
   // Default response
   res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end('GuessTheSong backend is running.');
+  res.end('Legacy backend is running.');
 }
 
 function createHttpServer() {

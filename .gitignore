@@ -19,3 +19,5 @@ logs/
 *.log
 
 SETUP.md
+/test-results/
+/playwright-report/

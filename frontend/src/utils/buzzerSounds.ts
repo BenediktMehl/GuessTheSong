@@ -9,5 +9,5 @@ export function getRandomBuzzerSound(): string | null {
     return null;
   }
   const randomIndex = Math.floor(Math.random() * BUZZER_SOUNDS.length);
-  return BUZZER_SOUNDS[randomIndex];
+  return import.meta.env.BASE_URL + BUZZER_SOUNDS[randomIndex].slice(1);
 }
