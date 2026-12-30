@@ -1,6 +1,6 @@
 # App Configuration
 
-Edit `base.json` to rebrand the experience. The file ships with the "Guess The Song" defaults but can be changed to any product name that fits your deployment. The runtime config (`index.js`) derives additional helpers such as `slug`, `camelCaseId`, and `shortName` so the rest of the codebase can consume consistent naming formats.
+Edit `base.json` to rebrand the experience. The default display name is "GuessTheSong". The runtime config (`index.js`) derives helpers such as `slug`, `camelCaseId`, and `shortName` for consistent naming.
 
 ## Fields
 

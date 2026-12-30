@@ -1,6 +1,6 @@
 # Backend
 
-This Node.js WebSocket server powers the multiplayer music quiz experience. The user-facing name defaults to the `displayName` defined in `../app-config/base.json` (currently "Guess The Song").
+This Node.js WebSocket server powers the multiplayer music quiz experience. The user-facing name defaults to the `displayName` defined in `../app-config/base.json` (currently "GuessTheSong").
 
 ## Features
 

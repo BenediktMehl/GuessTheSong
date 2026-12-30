@@ -1,4 +1,4 @@
-# Guess My Song
+# GuessTheSong
 
 [Spiel öffnen](https://benediktmehl.github.io/GuessTheSong/)
 
