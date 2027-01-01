@@ -8,18 +8,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: game-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: '0'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - suite: direct
-            browsers: chromium firefox
-            projects: --project chromium --project firefox
-          - suite: relay
-            browsers: webkit
-            projects: --project webkit
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -31,16 +30,43 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix frontend
+      - name: Install dependencies
+        run: |
+          npm ci --prefix frontend &
+          frontend=$!
+          npm ci
+          wait "$frontend"
       - run: npm run check --prefix frontend
       - run: npm test --prefix frontend -- --run
       - run: npx tsc --noEmit -p e2e
-      - run: npx playwright install --with-deps ${{ matrix.browsers }}
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - name: Install dependencies and browser
+        run: |
+          npm ci --prefix frontend &
+          frontend=$!
+          npm ci
+          npx playwright install --with-deps --only-shell ${{ matrix.browser }}
+          wait "$frontend"
       # Hosted runners may have no usable mDNS host candidates. Exercise
       # genuine WebRTC via an isolated TURN relay on the runner itself.
       - name: Configure a runner-local WebRTC relay
-        if: matrix.suite == 'relay'
+        if: matrix.browser == 'webkit'
         run: |
           sudo apt-get install -y coturn gstreamer1.0-nice
           sudo systemctl stop coturn
@@ -53,17 +79,16 @@ jobs:
             --log-file="$RUNNER_TEMP/turn.log" --pidfile="$RUNNER_TEMP/turn.pid" &
           echo "VITE_TEST_TURN=$address" >> "$GITHUB_ENV"
           echo "VITE_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
-      - run: npm run test:e2e -- ${{ matrix.projects }}
+      - run: npm run test:e2e -- --project ${{ matrix.browser }} --fully-parallel --workers=3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-traces-${{ matrix.suite }}
+          name: playwright-traces-${{ matrix.browser }}
           path: e2e/test-results/
           retention-days: 7
 
   build:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: test
     runs-on: ubuntu-latest
     environment: Production
     steps:
@@ -84,7 +109,7 @@ jobs:
           path: frontend/dist
 
   deploy:
-    needs: build
+    needs: [checks, test, build]
     runs-on: ubuntu-latest
     permissions:
       pages: write

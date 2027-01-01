@@ -1,3 +1,2 @@
-# Run lint-staged to check only staged files
-npx lint-staged
-
+# Avoid starting Node on a clean index. Check staged changes as before.
+git diff --cached --quiet -- || lint-staged
