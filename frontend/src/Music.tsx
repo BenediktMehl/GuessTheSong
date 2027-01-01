@@ -88,9 +88,11 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
   );
 
   const sync = useCallback(() => {
-    if (phase === 'lobby') run({ type: 'read' });
-    else run({ type: 'sync', target: { round, sequence, playing, finished } });
-  }, [phase, round, sequence, playing, finished, run]);
+    if (phase === 'lobby') {
+      controller.prepareStart(sequence + 1);
+      run({ type: 'read' });
+    } else run({ type: 'sync', target: { round, sequence, playing, finished } });
+  }, [phase, round, sequence, playing, finished, run, controller]);
 
   useEffect(() => {
     if (!active) return;
@@ -109,8 +111,8 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
     };
   }, [active, sync, run]);
 
-  const jump = (ms: number, relative = false) => {
-    if (state) run({ type: 'seek', uri: state.uri, ms, relative });
+  const jump = (ms: number) => {
+    if (state) run({ type: 'seek', uri: state.uri, ms });
   };
   const last = active ? controller.last : undefined;
   useEffect(() => {
@@ -122,7 +124,13 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
       {active ? (
         <div className="player">
           <div className="actions">
-            <strong>Spotify · {state?.deviceName || 'Connect'}</strong>
+            <strong className={state ? 'connected' : ''}>
+              {state
+                ? `✓ Spotify verbunden · ${state.deviceName}`
+                : info
+                  ? 'Spotify · Gerät prüfen'
+                  : 'Spotify · Verbinde …'}
+            </strong>
             <button
               type="button"
               className="text"
@@ -158,28 +166,18 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
                   onBlur={() => setDraft(undefined)}
                 />
               </label>
-              <div className="transport">
-                <button
-                  type="button"
-                  disabled={state.disallows.seeking}
-                  onClick={() => jump(-10000, true)}
-                >
-                  −10 s
-                </button>
-                <button
-                  type="button"
-                  onClick={() => run({ type: state.playing ? 'pause' : 'play' })}
-                >
-                  {state.playing ? 'Pause' : 'Abspielen'}
-                </button>
-                <button
-                  type="button"
-                  disabled={state.disallows.seeking}
-                  onClick={() => jump(10000, true)}
-                >
-                  +10 s
-                </button>
-              </div>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => run({ type: state.playing ? 'pause' : 'play' })}
+              >
+                {state.playing ? 'Pause' : 'Abspielen'}
+              </button>
+              {phase === 'lobby' && (
+                <small>
+                  Teste die Wiedergabe mit dem Regler. Beim Spielstart läuft der nächste Song.
+                </small>
+              )}
             </>
           )}
           {finished && last && last.sequence === sequence && !last.pending && (
@@ -196,19 +194,21 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
           )}
         </div>
       ) : (
-        <details>
-          <summary>Spotify steuern</summary>
-          <p>
-            Starte deine Playlist in Spotify Premium und pausiere den ersten Song. Der Host steuert
-            dieses Gerät automatisch.
-          </p>
+        <div className="player">
+          <strong>Spotify · Nicht verbunden</strong>
+          {phase === 'lobby' && (
+            <p>
+              Starte eine Playlist in Spotify Premium. Du kannst hier die Wiedergabe testen, bevor
+              das Spiel mit dem nächsten Song beginnt.
+            </p>
+          )}
           <button
             type="button"
             onClick={() => login().catch(() => setInfo('Browser-Speicher für Spotify erlauben.'))}
           >
             Spotify verbinden
           </button>
-        </details>
+        </div>
       )}
       {info && <output>{info}</output>}
     </section>

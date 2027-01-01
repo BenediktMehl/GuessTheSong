@@ -14,9 +14,13 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 async function open(page: Page) {
   await page.goto('./');
   await button(page, 'Tisch eröffnen ↗').click();
+  await expect(page.getByText(/Über das Zahnrad/)).toBeVisible();
+  await button(page, 'Einstellungen').click();
+  await page.getByText('Mitspieler einladen', { exact: true }).click();
   const png = PNG.sync.read(await page.locator('.invite svg').screenshot());
   const url = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data;
   expect(url).toBe(page.url().replace('#host/', '#join/'));
+  await button(page, 'Schließen').click();
   return url as string;
 }
 async function guest(browser: Browser, url: string, name: string) {
@@ -85,11 +89,11 @@ test('simultaneous buzzes, tab closes mid-turn, automatic advance, rescan', asyn
   const second = first === a ? b : a;
   await expect(second.locator('main')).toHaveClass('next');
   const replacement = await first.context().newPage();
-  const name = await first.locator('header span').innerText();
+  const name = first === a ? 'Alex' : 'Blair';
   await first.close();
   await expect(second.locator('main')).toHaveClass('mine', { timeout: 30000 });
   await replacement.goto(url);
-  await expect(replacement.locator('header span')).toHaveText(name);
+  await expect(replacement.locator('.scores')).toContainText(`${name} (du)`);
   await expect(replacement.locator('main')).toHaveClass('other');
   await expect(page.locator('.row')).toHaveCount(2);
   await expect(page.getByText('2 online')).toBeVisible();
@@ -163,14 +167,14 @@ test('Spotify PKCE, automatic pause and shared solution with mocked account', as
   );
   let playing = false;
   let position = 25000;
-  let track = 'Testtitel';
+  let track = 'Probesong';
   let delay = 0;
   await page.route('https://api.spotify.com/**', (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     commands.push(path);
     if (path === '/v1/me/player') {
-      if (delay && --delay === 0) track = 'Neuer Song';
+      if (delay && --delay === 0) track = track === 'Probesong' ? 'Testtitel' : 'Neuer Song';
       return route.fulfill({
         json: {
           device: { id: 'speaker', name: 'Box', is_active: true },
@@ -192,12 +196,23 @@ test('Spotify PKCE, automatic pause and shared solution with mocked account', as
     if (path.endsWith('/next')) delay = 3;
     return route.fulfill({ status: 204 });
   });
-  await page.getByText('Spotify steuern').click();
   await button(page, 'Spotify verbinden').click();
-  await expect(page.getByText('Spotify · Box')).toBeVisible();
+  await expect(page.getByText('✓ Spotify verbunden · Box')).toBeVisible();
+  await expect(page.locator('.player h3')).toHaveText('Probesong · Probe');
+  await button(page, 'Abspielen').click();
+  await button(page, 'Pause').click();
+  await page.getByRole('slider').press('Home');
+  await expect(page.getByText(/Position · 0:00/)).toBeVisible();
+  expect(commands).not.toContain('/v1/me/player/next');
+  position = 25000;
+  commands.length = 0;
   const a = await guest(browser, url, 'Ada');
   await button(page, 'Spiel starten').click();
-  await expect.poll(() => commands).toContain('/v1/me/player/play');
+  await expect(page.locator('.player h3')).toHaveText('Testtitel · Probe');
+  expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(1);
+  expect(commands.indexOf('/v1/me/player/next')).toBeLessThan(
+    commands.indexOf('/v1/me/player/play')
+  );
   await expect(page.getByText(/Position · 0:26/)).toBeVisible();
   await expect(page.getByText(/Position · 0:27/)).toBeVisible();
   await button(a, 'BUZZ!').tap();
@@ -205,10 +220,6 @@ test('Spotify PKCE, automatic pause and shared solution with mocked account', as
   await expect(page.getByText(/Testtitel/)).toBeVisible();
   await expect(a.getByText(/Testtitel/)).toHaveCount(0);
   expect(commands).toContain('/v1/me/player/pause');
-  await button(page, '+10 s').tap();
-  await expect(page.getByText(/Position · 0:35/)).toBeVisible();
-  await button(page, '−10 s').tap();
-  await expect(page.getByText(/Position · 0:25/)).toBeVisible();
   await page.getByRole('slider').press('Home');
   await expect(page.getByText(/Position · 0:00/)).toBeVisible();
   await button(page, '✓ Richtig').click();
@@ -220,10 +231,10 @@ test('Spotify PKCE, automatic pause and shared solution with mocked account', as
   await button(page, 'Nächster Song →').click();
   await expect(a.locator('.song')).toHaveCount(0);
   await expect(page.locator('.player h3')).toHaveText('Neuer Song · Probe');
-  expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(1);
+  expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(2);
   await page.reload();
   await expect(page.locator('.player h3')).toHaveText('Neuer Song · Probe');
-  expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(1);
+  expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(2);
 });
 
 test('silent suspension during a turn and recovery without another scan', async ({
@@ -258,14 +269,18 @@ test('profile, stationary buzzer, points target and manual reveal', async ({ pag
   const url = await open(page);
   const a = await guest(browser, url, 'Ada');
   const b = await guest(browser, url, 'Ben');
-  await button(a, 'Profil ändern').tap();
+  await button(a, 'Einstellungen').tap();
+  await a.getByText('Mitspieler einladen', { exact: true }).click();
+  await expect(a.locator('.invite svg')).toBeVisible();
+  await expect(a.locator('.invite h2')).toHaveText(url.slice(-8));
+  await a.getByText('Mitspieler einladen', { exact: true }).click();
   await a.getByLabel('Dein Name').fill('Ben');
   await expect(button(a, 'Speichern')).toBeDisabled();
   await a.getByLabel('Dein Name').fill('AlexanderMitLangemN');
   await button(a, '🐙').tap();
   await button(a, 'Speichern').tap();
   await expect(b.locator('.scores')).toContainText('🐙 AlexanderMitLangemN');
-  await page.getByText(/Spieleinstellungen/).click();
+  await button(page, 'Einstellungen').click();
   await page.getByLabel('Punkteziel').fill('0.5');
   await button(page, 'Speichern').click();
   await button(page, 'Spiel starten').click();
@@ -275,7 +290,9 @@ test('profile, stationary buzzer, points target and manual reveal', async ({ pag
   await button(page, 'Teilrichtig').click();
   await button(b, 'Ich passe').tap();
   await expect(b.locator('h1')).toHaveText('AlexanderMitLangemN');
-  await expect(a.getByText(/Gewonnen mit 0,5/)).toBeVisible();
+  await expect(a.getByText('Du hast gewonnen!')).toBeVisible();
+  await expect(a.locator('.place-1')).toContainText('AlexanderMitLangemN');
+  await expect(a.locator('.place-2')).toContainText('Ben');
   await page.getByText('Song manuell auflösen').click();
   await page.getByLabel('Songtitel').fill('Test');
   await page.getByLabel('Interpreten').fill('A, B');
@@ -295,7 +312,6 @@ test('Spotify returns to the host in a fresh tab and consumes the login once', a
   await page.route('https://accounts.spotify.com/authorize?**', (route) =>
     route.fulfill({ contentType: 'text/html', body: 'Spotify' })
   );
-  await page.getByText('Spotify steuern').click();
   await button(page, 'Spotify verbinden').click();
   await page.waitForURL('https://accounts.spotify.com/authorize?**');
   const params = new URL(page.url()).searchParams;
@@ -313,4 +329,71 @@ test('Spotify returns to the host in a fresh tab and consumes the login once', a
   await fresh.goto(callback);
   await expect(fresh.getByText(/Spotify-Anmeldung abgelaufen/)).toBeVisible();
   expect(requests).toBe(1);
+});
+
+test('podium ranks three players and groups tied winners', async ({ page, browser }) => {
+  const url = await open(page);
+  const a = await guest(browser, url, 'Ada');
+  const b = await guest(browser, url, 'Ben');
+  const c = await guest(browser, url, 'Carla');
+  await button(page, 'Spiel starten').click();
+  await button(b, 'BUZZ!').click();
+  await button(page, 'Teilrichtig').click();
+  await button(page, 'Runde auflösen').click();
+  await button(page, 'Nächster Song →').click();
+  await button(a, 'BUZZ!').click();
+  await button(page, '✓ Richtig').click();
+  page.once('dialog', (d) => d.accept());
+  await button(page, 'Spiel beenden').click();
+  await expect(c.locator('.place-1')).toContainText('Ada');
+  await expect(c.locator('.place-2')).toContainText('Ben');
+  await expect(c.locator('.place-3')).toContainText('Carla');
+  await button(page, 'Neues Spiel').click();
+  await button(page, 'Spiel starten').click();
+  page.once('dialog', (d) => d.accept());
+  await button(page, 'Spiel beenden').click();
+  await expect(a.locator('.champion strong')).toHaveText('Gemeinsamer Sieg');
+  await expect(a.locator('.place-1 div')).toHaveCount(3);
+  await expect(a.locator('.podium li')).toHaveCount(1);
+});
+
+test('selected sound plays locally on press before sending a second-place buzz', async ({
+  page,
+  browser,
+}) => {
+  const url = await open(page);
+  const a = await guest(browser, url, 'Ada');
+  const b = await guest(browser, url, 'Ben');
+  await b.addInitScript(() => {
+    HTMLMediaElement.prototype.play = async function () {
+      document.body.dataset.events =
+        (document.body.dataset.events || '') + this.src.split('/').pop();
+    };
+    const send = RTCDataChannel.prototype.send;
+    RTCDataChannel.prototype.send = function (this: RTCDataChannel, data: unknown) {
+      const message = ArrayBuffer.isView(data) ? new TextDecoder().decode(data) : data;
+      if (typeof message === 'string' && message.includes('"buzz"'))
+        document.body.dataset.events += ':sent';
+      Reflect.apply(send, this, [data]);
+    } as typeof send;
+  });
+  await b.reload();
+  await button(b, 'Einstellungen').click();
+  await b.getByLabel('Buzzerton').selectOption({ label: 'Monster' });
+  await button(b, 'Anhören').click();
+  await expect(b.locator('body')).toHaveAttribute('data-events', /monster/);
+  await button(b, 'Speichern').click();
+  await b.reload();
+  await button(b, 'Einstellungen').click();
+  await expect(b.getByLabel('Buzzerton')).toHaveValue(/monster/);
+  await button(b, 'Schließen').click();
+  await button(page, 'Spiel starten').click();
+  await button(a, 'BUZZ!').click();
+  const box = await button(b, 'Auch buzzern').boundingBox();
+  if (!box) throw Error('Buzzer missing');
+  await b.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await b.mouse.down();
+  await expect(b.locator('body')).toHaveAttribute('data-events', /^scary-monster-.*\.mp3:sent$/);
+  await expect(b.locator('main')).toHaveClass('next');
+  await b.mouse.up();
 });

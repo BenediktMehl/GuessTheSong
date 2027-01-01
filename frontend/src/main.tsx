@@ -5,15 +5,11 @@ import app from '@app-config';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Profile, Settings, Solution } from './Controls';
+import { Menu, Solution } from './Controls';
 import type { Action, Game, Player } from './game/model';
 import { cleanName } from './game/model';
 import { openTable, type Session, type View } from './game/network';
-import {
-  initializeBuzzerSound,
-  playBuzzerSound,
-  setBuzzerSoundMuted,
-} from './game/player/buzzerSound';
+import { initializeBuzzerSound, playBuzzerSound } from './game/player/buzzerSound';
 import { randomKey, read, save, validCode, volatile } from './game/storage';
 import { Music } from './Music';
 import { callback } from './spotify';
@@ -189,7 +185,10 @@ function Scores({ game, id }: { game: Game; id?: string }) {
       <h3>
         {game.phase === 'lobby' ? 'Am Tisch' : 'Punktestand'}{' '}
         <small>
-          {online} online{game.target ? ` · Ziel ${String(game.target).replace('.', ',')}` : ''}
+          {online} online
+          {game.target && (id || game.phase === 'lobby')
+            ? ` · Ziel ${String(game.target).replace('.', ',')}`
+            : ''}
         </small>
       </h3>
       {players.length === 0 && <p>Warte auf den ersten Mitspieler …</p>}
@@ -220,6 +219,32 @@ function Scores({ game, id }: { game: Game; id?: string }) {
   );
 }
 
+function Podium({ players }: { players: Player[] }) {
+  const ranked = [...players].sort((a, b) => b.points - a.points);
+  return (
+    <ol className="podium" aria-label="Siegertreppchen">
+      {ranked.slice(0, 3).map((player, index) => {
+        if (ranked[index - 1]?.points === player.points) return null;
+        const tied = ranked.filter((p) => p.points === player.points);
+        return (
+          <li key={player.id} value={index + 1} className={`place-${index + 1}`}>
+            {tied.map((p) => (
+              <div key={p.id}>
+                <span aria-hidden="true">{p.avatar}</span>
+                {p.name}
+              </div>
+            ))}
+            <b>
+              <small>Platz {index + 1}</small>
+              {String(player.points).replace('.', ',')} P.
+            </b>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 type Act = (action: Action) => void;
 function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
   const { players, queue, phase } = game;
@@ -227,6 +252,11 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
   const next = players.find((p) => p.id === queue[1]);
   const pos = me ? queue.indexOf(me.id) : -1;
   const [muted, setMuted] = useState(read('mute') === 'yes');
+  function buzz() {
+    if (!me) return;
+    if (!muted) playBuzzerSound();
+    act({ type: 'buzz', id: me.id });
+  }
   const title =
     pos === 0
       ? 'Du darfst jetzt raten!'
@@ -249,25 +279,39 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
       players.find((p) => p.answer === 'right') || players.find((p) => p.answer === 'partial');
     const best = Math.max(...players.map((p) => p.points));
     const top = players.filter((p) => p.points === best);
-    const leaders = top.map((p) => (p.id === me?.id ? 'Du' : p.name)).join(' & ');
+    const leaders = top.map((p) => p.name).join(' & ');
     return (
       <>
-        <h1>
-          {phase === 'end'
-            ? leaders
-            : winner
-              ? (winner === me ? 'Du' : winner.name) +
-                ' +' +
-                (winner.answer === 'right' ? '1' : '0,5')
-              : 'Keine Punkte'}
-        </h1>
-        <p>
-          {phase === 'end'
-            ? `${top.length > 1 ? 'Gleichstand' : 'Gewonnen'} mit ${String(best).replace('.', ',')} ${best === 1 ? 'Punkt' : 'Punkten'}!`
-            : me
-              ? 'Warte auf den nächsten Song.'
-              : 'Runde beendet.'}
-        </p>
+        {phase === 'end' ? (
+          <section className="champion" aria-live="polite">
+            <div className="trophy" aria-hidden="true">
+              🏆
+            </div>
+            <strong>
+              {top.length > 1
+                ? 'Gemeinsamer Sieg'
+                : top[0] === me
+                  ? 'Du hast gewonnen!'
+                  : 'Gewonnen hat'}
+            </strong>
+            <h1>{leaders}</h1>
+            <p>
+              {String(best).replace('.', ',')} {best === 1 ? 'Punkt' : 'Punkte'}
+            </p>
+            <Podium players={players} />
+          </section>
+        ) : (
+          <>
+            <h1>
+              {winner
+                ? (winner === me ? 'Du' : winner.name) +
+                  ' +' +
+                  (winner.answer === 'right' ? '1' : '0,5')
+                : 'Keine Punkte'}
+            </h1>
+            <p>{me ? 'Warte auf den nächsten Song.' : 'Runde beendet.'}</p>
+          </>
+        )}
         {game.song ? (
           <h2 className="song">{game.song}</h2>
         ) : (
@@ -329,10 +373,12 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
             <button
               type="button"
               className="buzz"
-              onClick={() => {
-                act({ type: 'buzz', id: me.id });
-                setBuzzerSoundMuted(muted);
-                playBuzzerSound();
+              onPointerDown={(event) => {
+                if (event.isPrimary && event.button === 0) buzz();
+              }}
+              onClick={(event) => {
+                // Keyboard and assistive activation have no preceding pointer press.
+                if (event.detail === 0) buzz();
               }}
             >
               {current ? <span>Auch buzzern</span> : 'BUZZ!'}
@@ -434,21 +480,29 @@ function Table({ session }: { session: Session }) {
   }, [name]);
   const theme = !game
     ? ''
-    : game.phase === 'result' || game.phase === 'end'
-      ? 'result'
-      : pos === 0
-        ? 'mine'
-        : pos === 1
-          ? 'next'
-          : game.queue.length
-            ? 'other'
-            : game.phase === 'play'
-              ? 'live'
-              : '';
+    : game.phase === 'end'
+      ? 'finale'
+      : game.phase === 'result'
+        ? 'result'
+        : pos === 0
+          ? 'mine'
+          : pos === 1
+            ? 'next'
+            : game.queue.length
+              ? 'other'
+              : game.phase === 'play'
+                ? 'live'
+                : '';
   return (
     <main className={theme}>
       <header>
-        {game && me ? <Profile game={game} me={me} act={act} /> : <span>{name || 'Host'}</span>}
+        {game ? (
+          <Menu game={game} me={me} act={act}>
+            <Invite code={code} />
+          </Menu>
+        ) : (
+          <span />
+        )}
         <b>{game && game.phase !== 'lobby' ? `Runde ${game.round}` : code}</b>
         <button
           type="button"
@@ -488,16 +542,7 @@ function Table({ session }: { session: Session }) {
           {!name && game.phase === 'lobby' && (
             <>
               <h1>Dein Tisch</h1>
-              {ready && <Invite code={code} />}
-              <button
-                type="button"
-                className="primary"
-                disabled={!game.players.some((p) => p.online)}
-                onClick={() => act({ type: 'start' })}
-              >
-                Spiel starten
-              </button>
-              <p>Lass den Host-Tab offen. Starte die Musik am Tisch.</p>
+              {ready && <p>Über das Zahnrad oben links kannst du Mitspieler einladen.</p>}
             </>
           )}
           <Round game={game} me={me} act={act} />
@@ -512,17 +557,20 @@ function Table({ session }: { session: Session }) {
               Spiel beenden
             </button>
           )}
-          {!name && game.phase !== 'end' && <Settings game={game} act={act} />}
           {!name && import.meta.env.SPOTIFY_CLIENT_ID && !volatile && (
             <Music game={game} act={act} />
           )}
-          <Scores game={game} id={id} />
-          {!name && game.phase !== 'lobby' && (
-            <details>
-              <summary>Mitspieler einladen · {code}</summary>
-              <Invite code={code} />
-            </details>
+          {!name && game.phase === 'lobby' && (
+            <button
+              type="button"
+              className="primary"
+              disabled={!game.players.some((p) => p.online)}
+              onClick={() => act({ type: 'start' })}
+            >
+              Spiel starten
+            </button>
           )}
+          <Scores game={game} id={id} />
         </>
       )}
     </main>

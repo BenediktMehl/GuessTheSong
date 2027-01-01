@@ -118,3 +118,30 @@ it('honors Retry-After even when the player is refreshed', async () => {
   vi.advanceTimersByTime(4100);
   expect((await controller.run({ type: 'read' }))?.uri).toBe('first');
 });
+
+it('skips the preview only once when the first round is restored', async () => {
+  const controller = new Controller();
+  controller.prepareStart(1);
+  api
+    .mockResolvedValueOnce(track('preview', true))
+    .mockResolvedValueOnce(status(204))
+    .mockResolvedValueOnce(track('game', true))
+    .mockResolvedValueOnce(track('game', true));
+  const result = controller.run(sync(1, true));
+  await vi.runAllTimersAsync();
+  expect((await result)?.uri).toBe('game');
+  await new Controller().run(sync(1, true));
+  expect(api.mock.calls.filter(([url]) => String(url).includes('/next?'))).toHaveLength(1);
+});
+
+it('does not retry a timed-out skip from the lobby after reload', async () => {
+  const controller = new Controller();
+  controller.prepareStart(1);
+  api
+    .mockResolvedValueOnce(track('preview'))
+    .mockRejectedValueOnce(Error('timeout'))
+    .mockResolvedValueOnce(track('preview'));
+  await expect(controller.run(sync(1, true))).rejects.toThrow('timeout');
+  await expect(new Controller().run(sync(1, true))).rejects.toThrow('unbestätigt');
+  expect(api.mock.calls).toHaveLength(3);
+});

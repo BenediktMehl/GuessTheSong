@@ -86,6 +86,7 @@ const unavailable = 'Öffne Spotify und starte eine Playlist auf deinem Wiederga
 async function request(path: string, method = 'GET', body?: unknown) {
   if (Date.now() < blockedUntil)
     throw new RejectedCommand('Spotify braucht eine Pause. Bitte später erneut versuchen.');
+  blockedUntil = 0;
   let auth = JSON.parse(sessionStorage.getItem(key) || 'null');
   if (!auth) throw Error('Bitte Spotify verbinden.');
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -205,7 +206,7 @@ type Target = { round: number; sequence: number; playing: boolean; finished: boo
 export type Command =
   | { type: 'sync'; target: Target }
   | { type: 'read' | 'pause' | 'play' | 'replay' }
-  | { type: 'seek'; ms: number; uri: string; relative?: boolean };
+  | { type: 'seek'; ms: number; uri: string };
 type RoundRecord = {
   sequence: number;
   uri: string;
@@ -219,6 +220,10 @@ type RoundRecord = {
 export class Controller {
   private storageKey = `${key}-track-${location.hash}`;
   private tail = Promise.resolve();
+  private startKey = `${this.storageKey}-start`;
+  prepareStart(sequence: number) {
+    sessionStorage.setItem(this.startKey, String(sequence));
+  }
   private record(): RoundRecord | undefined {
     return JSON.parse(sessionStorage.getItem(this.storageKey) || 'null');
   }
@@ -242,22 +247,26 @@ export class Controller {
         const { round, sequence, playing: play, finished } = command.target;
         if (
           !finished &&
-          round > 1 &&
-          record &&
-          sequence !== record.sequence &&
-          state.uri === record.uri
+          sequence !== record?.sequence &&
+          (round === 1
+            ? sessionStorage.getItem(this.startKey) === String(sequence)
+            : state.uri === record?.uri)
         ) {
           if (state.disallows.skipping_next)
             throw Error('Spotify lässt gerade keinen Titelwechsel zu.');
+          const previousUri = state.uri;
           this.store(state, sequence, true);
           try {
             await request(`/next?device_id=${encodeURIComponent(state.device)}`, 'POST');
           } catch (error) {
             // A rejected command is safe to retry. Network timeouts are ambiguous.
-            if (error instanceof RejectedCommand) this.store(state, record.sequence);
+            if (error instanceof RejectedCommand) {
+              if (record) sessionStorage.setItem(this.storageKey, JSON.stringify(record));
+              else sessionStorage.removeItem(this.storageKey);
+            }
             throw error;
           }
-          state = await confirm(state, (after) => after.uri !== record.uri);
+          state = await confirm(state, (after) => after.uri !== previousUri);
         } else if (record?.pending && record.uri === state.uri) {
           if (!play) await playing(state, false);
           throw Error('Titelwechsel unbestätigt. Prüfe den Song in Spotify und gleiche erneut ab.');
@@ -269,7 +278,7 @@ export class Controller {
       } else if (command.type === 'seek') {
         if (state.uri !== command.uri)
           throw Error('Der Titel hat gewechselt. Bitte neu abgleichen.');
-        state = await seek(state, command.relative ? state.position + command.ms : command.ms);
+        state = await seek(state, command.ms);
       } else if (command.type === 'replay') {
         if (!record || record.pending) throw Error('Kein bestätigter Song für diese Runde.');
         if (state.uri === record.uri) {
