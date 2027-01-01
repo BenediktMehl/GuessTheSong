@@ -288,14 +288,24 @@ test('profile, stationary buzzer, points target and manual reveal', async ({ pag
   await expect(a.locator('.invite h2')).toHaveText(url.slice(-8));
   await a.getByText('Mitspieler einladen', { exact: true }).click();
   await a.getByLabel('Dein Name').fill('Ben');
-  await expect(button(a, 'Speichern')).toBeDisabled();
-  await a.getByLabel('Dein Name').fill('AlexanderMitLangemN');
+  await expect(button(a, 'Speichern')).toHaveCount(0);
+  await expect(a.getByText('Name schon vergeben.')).toBeVisible();
   await button(a, '🐙').tap();
-  await button(a, 'Speichern').tap();
+  await expect(b.locator('.scores')).toContainText('🐙 Ada');
+  await a.getByLabel('Dein Name').fill('AlexanderMitLangemN');
+
   await expect(b.locator('.scores')).toContainText('🐙 AlexanderMitLangemN');
+  await button(a, 'Schließen').tap();
   await button(page, 'Einstellungen').click();
-  await page.getByLabel('Punkteziel').fill('0.5');
-  await button(page, 'Speichern').click();
+  await expect(button(page, 'Speichern')).toHaveCount(0);
+  const target = page.getByLabel('Punkteziel');
+  await target.fill('10');
+  await expect(b.locator('.scores')).toContainText('Ziel 10');
+  await target.fill('');
+  await expect(b.locator('.scores')).not.toContainText('Ziel');
+  await target.fill('0,5');
+  await expect(b.locator('.scores')).toContainText('Ziel 0,5');
+  await button(page, 'Schließen').click();
   await button(page, 'Spiel starten').click();
   const before = await button(b, 'BUZZ!').boundingBox();
   await button(a, 'BUZZ!').tap();
@@ -395,7 +405,6 @@ test('selected sound plays locally on press before sending a second-place buzz',
   await b.getByLabel('Buzzerton').selectOption({ label: 'Monster' });
   await button(b, 'Anhören').click();
   await expect(b.locator('body')).toHaveAttribute('data-events', /monster/);
-  await button(b, 'Speichern').click();
   await b.reload();
   await button(b, 'Einstellungen').click();
   await expect(b.getByLabel('Buzzerton')).toHaveValue(/monster/);

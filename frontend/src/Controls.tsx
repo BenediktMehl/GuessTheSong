@@ -71,33 +71,41 @@ function Profile({ game, me, act }: Props & { me: Player }) {
   useEffect(() => stopPreview, []);
   const [name, setName] = useState(me.name);
   const [avatar, setAvatar] = useState(me.avatar ?? avatars[0]);
-  const clean = cleanName(name);
-  const taken = game.players.some(
-    (p) => p.id !== me.id && p.name.toLowerCase() === clean.toLowerCase()
-  );
+  const lastValidName = useRef(me.name);
+  function nameError(input: string) {
+    const clean = cleanName(input);
+    if (!clean) return 'Bitte gib einen Namen ein.';
+    if (game.players.some((p) => p.id !== me.id && p.name.toLowerCase() === clean.toLowerCase()))
+      return 'Name schon vergeben.';
+  }
+  const error = nameError(name);
   return (
-    <form
-      method="dialog"
-      onSubmit={() => {
-        saveSound(sound);
-        act({ type: 'profile', id: me.id, name: clean, avatar });
-      }}
-    >
+    <section className="profile-settings">
       <h3>Dein Profil</h3>
       <input
         aria-label="Dein Name"
         value={name}
         maxLength={20}
-        onChange={(e) => setName(e.target.value)}
+        aria-invalid={!!error}
+        onChange={(e) => {
+          const value = e.target.value;
+          setName(value);
+          if (nameError(value)) return;
+          lastValidName.current = cleanName(value);
+          act({ type: 'profile', id: me.id, name: lastValidName.current, avatar });
+        }}
       />
-      {taken && <output>Name schon vergeben.</output>}
+      {error && <output>{error}</output>}
       <div className="avatars">
         {avatars.map((icon) => (
           <button
             type="button"
             key={icon}
             aria-pressed={avatar === icon}
-            onClick={() => setAvatar(icon)}
+            onClick={() => {
+              setAvatar(icon);
+              act({ type: 'profile', id: me.id, name: lastValidName.current, avatar: icon });
+            }}
           >
             {icon}
           </button>
@@ -112,6 +120,7 @@ function Profile({ game, me, act }: Props & { me: Player }) {
               value={sound}
               onChange={(e) => {
                 stopPreview();
+                saveSound(e.target.value);
                 setSound(e.target.value);
               }}
             >
@@ -128,45 +137,52 @@ function Profile({ game, me, act }: Props & { me: Player }) {
           </div>
         </>
       )}
-      <button type="submit" disabled={!clean || taken}>
-        Speichern
-      </button>
-    </form>
+    </section>
   );
+}
+
+function targetPoints(value: string) {
+  if (!value) return undefined;
+  const points = Number(value.replace(',', '.'));
+  return /^\d*(?:[.,]\d+)?$/.test(value) && points > 0 && Number.isSafeInteger(points * 2)
+    ? points
+    : null;
 }
 
 function Settings({ game, act }: Props) {
   const [value, setValue] = useState(String(game.target ?? ''));
+  const points = targetPoints(value);
+  function reached(target: number) {
+    return game.players.some((p) => p.points >= target);
+  }
   return (
     <>
       <h3>Punkteziel</h3>
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          const points = value ? Number(value) : undefined;
-          if (
-            points &&
-            game.players.some((p) => p.points >= points) &&
-            !confirm('Ziel bereits erreicht. Spiel jetzt beenden?')
-          ) {
-            event.preventDefault();
-            return;
-          }
-          act({ type: 'target', points });
+      <input
+        inputMode="decimal"
+        aria-label="Punkteziel"
+        placeholder="Kein Limit"
+        value={value}
+        aria-invalid={points === null}
+        onChange={(e) => {
+          const next = e.target.value;
+          setValue(next);
+          const target = targetPoints(next);
+          if (target === null || (target && reached(target))) return;
+          act({ type: 'target', points: target });
         }}
-      >
-        <input
-          type="number"
-          min="0.5"
-          step="0.5"
-          inputMode="decimal"
-          aria-label="Punkteziel"
-          placeholder="Punkteziel"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-        <button type="submit">Speichern</button>
-      </form>
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+        onBlur={() => {
+          // Wait for the complete number before offering to end a running game.
+          if (!points || !reached(points)) return;
+          if (confirm('Ziel bereits erreicht. Spiel jetzt beenden?'))
+            act({ type: 'target', points });
+          else setValue(String(game.target ?? ''));
+        }}
+      />
+      {points === null && <output>Gib ganze oder halbe Punkte ab 0,5 ein.</output>}
       <p>Wer das Ziel erreicht, gewinnt sofort. Lass das Feld für ein Spiel ohne Limit leer.</p>
     </>
   );
