@@ -15,7 +15,14 @@ export default defineConfig({
   projects: ['chromium', 'firefox', 'webkit'].map((name) => ({
     name,
     use: {
-      launchOptions: name === 'webkit' ? { executablePath: process.env.WEBKIT_BIN } : {},
+      launchOptions: {
+        executablePath:
+          name === 'webkit'
+            ? process.env.WEBKIT_BIN
+            : name === 'chromium'
+              ? process.env.CHROMIUM_BIN
+              : undefined,
+      },
       browserName: name as 'chromium' | 'firefox' | 'webkit',
     },
   })),

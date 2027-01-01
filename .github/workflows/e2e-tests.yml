@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        browser: ${{ fromJSON(github.event_name == 'push' && '["chromium"]' || '["chromium","firefox","webkit"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -61,7 +61,11 @@ jobs:
           npm ci --prefix frontend &
           frontend=$!
           npm ci
-          npx playwright install --with-deps --only-shell ${{ matrix.browser }}
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "CHROMIUM_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps --only-shell ${{ matrix.browser }}
+          fi
           wait "$frontend"
       # Hosted runners may have no usable mDNS host candidates. Exercise
       # genuine WebRTC via an isolated TURN relay on the runner itself.
@@ -79,7 +83,13 @@ jobs:
             --log-file="$RUNNER_TEMP/turn.log" --pidfile="$RUNNER_TEMP/turn.pid" &
           echo "VITE_TEST_TURN=$address" >> "$GITHUB_ENV"
           echo "VITE_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
-      - run: npm run test:e2e -- --project ${{ matrix.browser }} --fully-parallel --workers=3
+      - name: Smoke tests on push, full suite on PRs and manual runs
+        run: |
+          args=(--project ${{ matrix.browser }} --fully-parallel --workers=3)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--grep @smoke)
+          fi
+          npm run test:e2e -- "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -34,7 +34,7 @@ async function guest(browser: Browser, url: string, name: string) {
   return page;
 }
 
-test('QR, late join, turns, player and host refresh, scoring and rematch', async ({
+test('@smoke QR, late join, turns, player and host refresh, scoring and rematch', async ({
   page,
   browser,
 }) => {
@@ -146,7 +146,7 @@ test('blocked storage keeps a playable in-memory session', async ({ page, browse
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test('Spotify PKCE, automatic pause and shared solution with mocked account', async ({
+test('@smoke Spotify PKCE, automatic pause and shared solution with mocked account', async ({
   page,
   browser,
 }) => {
