@@ -194,8 +194,6 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
           {finished && last && last.sequence === sequence && !last.pending && (
             <button type="button" disabled={busy} onClick={() => run({ type: 'replay' })}>
               ↻ Letzten Song wiederholen
-              <br />
-              <small>{last.title}</small>
             </button>
           )}
           {info && (

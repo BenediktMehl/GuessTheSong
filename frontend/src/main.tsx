@@ -312,11 +312,8 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
             <p>{me ? 'Warte auf den nächsten Song.' : 'Runde beendet.'}</p>
           </>
         )}
-        {game.song ? (
-          <h2 className="song">{game.song}</h2>
-        ) : (
-          !me && <Solution game={game} act={act} />
-        )}
+        {me && game.song && <h2 className="song">{game.song}</h2>}
+        {!me && !game.song && <Solution game={game} act={act} />}
         {!me &&
           (phase === 'end' ? (
             <button type="button" onClick={() => act({ type: 'reset' })}>

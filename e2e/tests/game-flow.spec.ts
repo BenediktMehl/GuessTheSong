@@ -235,6 +235,8 @@ test('@smoke Spotify PKCE, automatic pause and shared solution with mocked accou
   await expect(page.getByText(/Position · 0:00/)).toBeVisible();
   await button(page, '✓ Richtig').click();
   await expect(a.locator('.song')).toHaveText('Testtitel · Probe');
+  await expect(page.getByText('Testtitel · Probe', { exact: true })).toHaveCount(1);
+  await expect(page.locator('.player h3')).toHaveText('Testtitel · Probe');
   await page.getByRole('button', { name: /Letzten Song wiederholen/ }).click();
   await expect(button(page, 'Pause')).toBeVisible();
   expect(position).toBe(0);
