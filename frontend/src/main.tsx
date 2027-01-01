@@ -542,7 +542,7 @@ function Table({ session }: { session: Session }) {
           {!name && game.phase === 'lobby' && (
             <>
               <h1>Dein Tisch</h1>
-              {ready && <p>Über das Zahnrad oben links kannst du Mitspieler einladen.</p>}
+              {ready && <Invite code={code} />}
             </>
           )}
           <Round game={game} me={me} act={act} />

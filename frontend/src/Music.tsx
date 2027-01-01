@@ -23,7 +23,8 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
     const timer = setInterval(() => setNow(performance.now()), 200);
     return () => clearInterval(timer);
   }, [state?.playing]);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<'idle' | 'automatic' | 'manual'>('idle');
+  const busy = pending !== 'idle';
   const [draft, setDraft] = useState<number>();
   const position = state ? (draft ?? positionAt(state, now)) : 0;
   const [controller] = useState(() => new Controller());
@@ -31,20 +32,20 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
   const running = useRef(false);
   const retrySync = useRef(false);
   const { round, phase, sequence } = game;
+  const previousSequence = useRef(sequence);
   const playing = phase === 'play' && !game.queue.length;
   const finished = phase === 'result' || phase === 'end';
 
   const run = useCallback(
-    (command: Command) => {
+    (command: Command, manual = command.type !== 'read' && command.type !== 'sync') => {
       const current = ++version.current;
       const valid = () => current === version.current;
-      const manual = command.type !== 'read';
+
       running.current = true;
-      if (manual) {
-        setBusy(true);
+      setPending(manual ? 'manual' : command.type === 'sync' ? 'automatic' : 'idle');
+      if (manual || command.type === 'sync') {
         setDraft(undefined);
         setInfo('');
-        setState(undefined);
       }
       controller
         .run(command, valid)
@@ -56,6 +57,7 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
           setState((previous) => {
             // Keep the local beat across polls unless playback changed or drift is significant.
             if (
+              command.type === 'read' &&
               previous?.playing &&
               result.playing &&
               previous.uri === result.uri &&
@@ -80,23 +82,28 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
         .finally(() => {
           if (valid()) {
             running.current = false;
-            setBusy(false);
+            setPending('idle');
           }
         });
     },
     [controller]
   );
 
-  const sync = useCallback(() => {
-    if (phase === 'lobby') {
-      controller.prepareStart(sequence + 1);
-      run({ type: 'read' });
-    } else run({ type: 'sync', target: { round, sequence, playing, finished } });
-  }, [phase, round, sequence, playing, finished, run, controller]);
+  const sync = useCallback(
+    (manual = false) => {
+      if (phase === 'lobby') {
+        controller.prepareStart(sequence + 1);
+        run({ type: 'read' }, manual);
+      } else run({ type: 'sync', target: { round, sequence, playing, finished } }, manual);
+    },
+    [phase, round, sequence, playing, finished, run, controller]
+  );
 
   useEffect(() => {
     if (!active) return;
-    sync();
+    // A new sequence follows a host start/next click. Buzzes and retries stay quiet.
+    sync(phase === 'play' && previousSequence.current !== sequence);
+    previousSequence.current = sequence;
     function poll() {
       if (document.hidden || running.current) return;
       if (retrySync.current) sync();
@@ -109,7 +116,7 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
       clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [active, sync, run]);
+  }, [active, sync, run, phase, sequence]);
 
   const jump = (ms: number) => {
     if (state) run({ type: 'seek', uri: state.uri, ms });
@@ -124,13 +131,17 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
       {active ? (
         <div className="player">
           <div className="actions">
-            <strong className={state ? 'connected' : ''}>
-              {state
-                ? `✓ Spotify verbunden · ${state.deviceName}`
-                : info
-                  ? 'Spotify · Gerät prüfen'
-                  : 'Spotify · Verbinde …'}
-            </strong>
+            {pending === 'manual' ? (
+              <output>Wiedergabe wird abgeglichen …</output>
+            ) : (
+              <strong className={state ? 'connected' : ''}>
+                {state
+                  ? `✓ Spotify verbunden · ${state.deviceName}`
+                  : info
+                    ? 'Spotify · Gerät prüfen'
+                    : 'Spotify · Verbinde …'}
+              </strong>
+            )}
             <button
               type="button"
               className="text"
@@ -144,7 +155,6 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
               Trennen
             </button>
           </div>
-          {busy && <output>Wiedergabe wird abgeglichen …</output>}
           {state && (
             <>
               <h3>{state.title}</h3>
@@ -156,7 +166,7 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
                   max={Math.max(0, state.duration - 1000)}
                   step="1000"
                   value={position}
-                  disabled={state.disallows.seeking}
+                  disabled={busy || state.disallows.seeking}
                   onChange={(event) => setDraft(event.currentTarget.valueAsNumber)}
                   onPointerUp={(event) => jump(event.currentTarget.valueAsNumber)}
                   onPointerCancel={() => setDraft(undefined)}
@@ -169,6 +179,7 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
               <button
                 type="button"
                 className="primary"
+                disabled={busy}
                 onClick={() => run({ type: state.playing ? 'pause' : 'play' })}
               >
                 {state.playing ? 'Pause' : 'Abspielen'}
@@ -188,7 +199,7 @@ export function Music({ game, act }: { game: Game; act: (action: Action) => void
             </button>
           )}
           {info && (
-            <button type="button" onClick={sync}>
+            <button type="button" onClick={() => sync(true)}>
               Erneut abgleichen
             </button>
           )}

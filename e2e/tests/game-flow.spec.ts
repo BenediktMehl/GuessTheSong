@@ -14,13 +14,11 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 async function open(page: Page) {
   await page.goto('./');
   await button(page, 'Tisch eröffnen ↗').click();
-  await expect(page.getByText(/Über das Zahnrad/)).toBeVisible();
-  await button(page, 'Einstellungen').click();
-  await page.getByText('Mitspieler einladen', { exact: true }).click();
-  const png = PNG.sync.read(await page.locator('.invite svg').screenshot());
+  const qr = page.locator('main > .invite svg');
+  await expect(qr).toBeInViewport({ ratio: 1 });
+  const png = PNG.sync.read(await qr.screenshot());
   const url = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data;
   expect(url).toBe(page.url().replace('#host/', '#join/'));
-  await button(page, 'Schließen').click();
   return url as string;
 }
 async function guest(browser: Browser, url: string, name: string) {
@@ -201,6 +199,7 @@ test('Spotify PKCE, automatic pause and shared solution with mocked account', as
   await expect(page.locator('.player h3')).toHaveText('Probesong · Probe');
   await button(page, 'Abspielen').click();
   await button(page, 'Pause').click();
+  await expect(button(page, 'Abspielen')).toBeEnabled();
   await page.getByRole('slider').press('Home');
   await expect(page.getByText(/Position · 0:00/)).toBeVisible();
   expect(commands).not.toContain('/v1/me/player/next');
@@ -215,11 +214,23 @@ test('Spotify PKCE, automatic pause and shared solution with mocked account', as
   );
   await expect(page.getByText(/Position · 0:26/)).toBeVisible();
   await expect(page.getByText(/Position · 0:27/)).toBeVisible();
+  const player = page.locator('.player');
+  await player.evaluate((element) => {
+    const observer = new MutationObserver(() => {
+      if (
+        !element.querySelector('h3') ||
+        element.textContent?.includes('Wiedergabe wird abgeglichen')
+      )
+        element.setAttribute('data-interrupted', 'true');
+    });
+    observer.observe(element, { childList: true, subtree: true, characterData: true });
+  });
   await button(a, 'BUZZ!').tap();
   await expect(button(page, 'Abspielen')).toBeVisible();
   await expect(page.getByText(/Testtitel/)).toBeVisible();
   await expect(a.getByText(/Testtitel/)).toHaveCount(0);
   expect(commands).toContain('/v1/me/player/pause');
+  await expect(player).not.toHaveAttribute('data-interrupted', 'true');
   await page.getByRole('slider').press('Home');
   await expect(page.getByText(/Position · 0:00/)).toBeVisible();
   await button(page, '✓ Richtig').click();
@@ -229,6 +240,8 @@ test('Spotify PKCE, automatic pause and shared solution with mocked account', as
   expect(position).toBe(0);
   await expect(a.locator('h1')).toHaveText('Du +1');
   await button(page, 'Nächster Song →').click();
+  await expect(page.getByText(/Wiedergabe wird abgeglichen/)).toBeVisible();
+  await expect(page.locator('.player h3')).toBeVisible();
   await expect(a.locator('.song')).toHaveCount(0);
   await expect(page.locator('.player h3')).toHaveText('Neuer Song · Probe');
   expect(commands.filter((path) => path.endsWith('/next'))).toHaveLength(2);
