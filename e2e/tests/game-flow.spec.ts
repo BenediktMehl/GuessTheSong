@@ -309,6 +309,9 @@ test('profile, stationary buzzer, points target and manual reveal', async ({ pag
   await expect(b.locator('.scores')).toContainText('Ziel 0,5');
   await button(page, 'Schließen').click();
   await button(page, 'Spiel starten').click();
+  for (const view of [page, a, b]) {
+    await expect(view.locator('.scores h3 small')).toHaveText('2 online · Ziel 0,5');
+  }
   const before = await button(b, 'BUZZ!').boundingBox();
   await button(a, 'BUZZ!').tap();
   expect(await button(b, 'Auch buzzern').boundingBox()).toEqual(before);

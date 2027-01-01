@@ -186,9 +186,7 @@ function Scores({ game, id }: { game: Game; id?: string }) {
         {game.phase === 'lobby' ? 'Am Tisch' : 'Punktestand'}{' '}
         <small>
           {online} online
-          {game.target && (id || game.phase === 'lobby')
-            ? ` · Ziel ${String(game.target).replace('.', ',')}`
-            : ''}
+          {game.target ? ` · Ziel ${String(game.target).replace('.', ',')}` : ''}
         </small>
       </h3>
       {players.length === 0 && <p>Warte auf den ersten Mitspieler …</p>}
