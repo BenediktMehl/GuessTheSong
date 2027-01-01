@@ -12,7 +12,12 @@ export async function login() {
   const verifier = random();
   const state = random();
   const challenge = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  sessionStorage.setItem(`${key}-login`, JSON.stringify({ verifier, state, hash: location.hash }));
+  // Mobile app handoffs can return in a fresh tab. Only the short-lived
+  // authorization request is shared. Tokens stay in the receiving tab.
+  localStorage.setItem(
+    `${key}-login`,
+    JSON.stringify({ verifier, state, hash: location.hash, expires: Date.now() + 600000 })
+  );
   location.assign(
     'https://accounts.spotify.com/authorize?' +
       new URLSearchParams({
@@ -49,10 +54,16 @@ async function token(params: Record<string, string>) {
 export async function callback() {
   const params = new URLSearchParams(location.search);
   if (!params.has('state')) return;
-  const auth = JSON.parse(sessionStorage.getItem(`${key}-login`) || 'null');
-  if (!auth || auth.state !== params.get('state')) return;
+  const auth = JSON.parse(localStorage.getItem(`${key}-login`) || 'null');
+  if (!auth || auth.state !== params.get('state') || auth.expires < Date.now()) {
+    if (params.has('code') || params.has('error')) {
+      history.replaceState(null, '', redirect);
+      return 'Spotify-Anmeldung abgelaufen oder in einem anderen Browser geöffnet. Öffne den Tisch und verbinde Spotify im selben Browser erneut.';
+    }
+    return;
+  }
   history.replaceState(null, '', redirect + auth.hash);
-  sessionStorage.removeItem(`${key}-login`);
+  localStorage.removeItem(`${key}-login`);
   try {
     if (!params.get('code')) throw Error();
     await token({

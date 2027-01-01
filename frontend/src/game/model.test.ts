@@ -138,3 +138,35 @@ describe('authoritative table', () => {
     expect(game.round).toBeGreaterThan(100);
   });
 });
+
+it('ends only on awarded points, including overshooting a target', () => {
+  const game = run({ type: 'target', points: 0.5 }, buzz('a'), buzz('b'), {
+    type: 'partial',
+    id: 'a',
+  });
+  expect(game.phase).toBe('play');
+  const end = change(game, { type: 'right', id: 'b' });
+  expect(end.phase).toBe('end');
+  expect(points(end)).toEqual([0, 1, 0]);
+  expect(change(end, { type: 'reset' }).target).toBe(0.5);
+  for (const points of [-1, 0, 0.2, Infinity, NaN])
+    expect(change(game, { type: 'target', points })).toBe(game);
+});
+it('keeps the song secret during play and ignores late solutions', () => {
+  const playing = run();
+  const reveal: Action = { type: 'reveal', sequence: 1, song: 'Title · A, B' };
+  expect(change(playing, reveal)).toBe(playing);
+  const result = change(change(playing, { type: 'skip' }), reveal);
+  expect(result.song).toBe('Title · A, B');
+  const next = change(change(result, { type: 'start' }), { type: 'skip' });
+  expect(change(next, reveal).song).toBeUndefined();
+});
+it('preserves scores and queue while editing a profile', () => {
+  const game = run(buzz('a'), { type: 'right', id: 'a' }, { type: 'start' }, buzz('a'));
+  const edit: Action = { type: 'profile', id: 'a', name: '  Anna ', avatar: '🐮' };
+  const updated = change(game, edit);
+  expect(updated.players[0]).toMatchObject({ name: 'Anna', avatar: '🐮', points: 1 });
+  expect(updated.queue).toEqual(['a']);
+  expect(change(game, { ...edit, name: ' B ' })).toBe(game);
+  expect(change(game, { ...edit, avatar: 'xyz' })).toBe(game);
+});

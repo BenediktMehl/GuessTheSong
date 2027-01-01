@@ -5,6 +5,7 @@ import app from '@app-config';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Profile, Settings, Solution } from './Controls';
 import type { Action, Game, Player } from './game/model';
 import { cleanName } from './game/model';
 import { openTable, type Session, type View } from './game/network';
@@ -67,7 +68,7 @@ function Vinyl() {
   );
 }
 
-function Home({ join }: { join: string }) {
+function Home({ join, notice }: { join: string; notice?: string }) {
   const [code, setCode] = useState(join);
   const [name, setName] = useState(read('name') || '');
   const last = read('last');
@@ -75,6 +76,7 @@ function Home({ join }: { join: string }) {
   return (
     <main className="home">
       <Vinyl />
+      {notice && <output className="notice">{notice}</output>}
       <h1>{join ? 'Spiel mit!' : app.displayName}</h1>
       <p>{join ? `Tisch ${join}` : 'Ein Song. Ein Buzzer. Wer weiß es zuerst?'}</p>
       {!join && (
@@ -185,7 +187,10 @@ function Scores({ game, id }: { game: Game; id?: string }) {
   return (
     <section className="scores">
       <h3>
-        {game.phase === 'lobby' ? 'Am Tisch' : 'Punktestand'} <small>{online} online</small>
+        {game.phase === 'lobby' ? 'Am Tisch' : 'Punktestand'}{' '}
+        <small>
+          {online} online{game.target ? ` · Ziel ${String(game.target).replace('.', ',')}` : ''}
+        </small>
       </h3>
       {players.length === 0 && <p>Warte auf den ersten Mitspieler …</p>}
       {players.map((p) => {
@@ -193,7 +198,7 @@ function Scores({ game, id }: { game: Game; id?: string }) {
         return (
           <div key={p.id} className={pos === 0 ? 'row current' : 'row'}>
             <strong>
-              {p.name}
+              {p.avatar} {p.name}
               {p.id === id ? ' (du)' : ''}
             </strong>
             <small>
@@ -243,17 +248,13 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
     const winner =
       players.find((p) => p.answer === 'right') || players.find((p) => p.answer === 'partial');
     const best = Math.max(...players.map((p) => p.points));
-    const leaders = players
-      .filter((p) => p.points === best)
-      .map((p) => (p.id === me?.id ? 'Du' : p.name))
-      .join(' & ');
+    const top = players.filter((p) => p.points === best);
+    const leaders = top.map((p) => (p.id === me?.id ? 'Du' : p.name)).join(' & ');
     return (
       <>
         <h1>
           {phase === 'end'
-            ? best
-              ? leaders
-              : 'Spiel vorbei'
+            ? leaders
             : winner
               ? (winner === me ? 'Du' : winner.name) +
                 ' +' +
@@ -262,13 +263,16 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
         </h1>
         <p>
           {phase === 'end'
-            ? best
-              ? `Gewonnen mit ${String(best).replace('.', ',')} ${best === 1 ? 'Punkt' : 'Punkten'}!`
-              : 'Keine Punkte vergeben.'
+            ? `${top.length > 1 ? 'Gleichstand' : 'Gewonnen'} mit ${String(best).replace('.', ',')} ${best === 1 ? 'Punkt' : 'Punkten'}!`
             : me
               ? 'Warte auf den nächsten Song.'
               : 'Runde beendet.'}
         </p>
+        {game.song ? (
+          <h2 className="song">{game.song}</h2>
+        ) : (
+          !me && <Solution game={game} act={act} />
+        )}
         {!me &&
           (phase === 'end' ? (
             <button type="button" onClick={() => act({ type: 'reset' })}>
@@ -289,27 +293,33 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
   }
   return (
     <>
-      <div aria-live="polite" aria-atomic="true">
+      <div
+        className={me && pos === -1 && !me.answer ? 'prompt' : undefined}
+        aria-live="polite"
+        aria-atomic="true"
+      >
         <h1>{me?.answer && !current ? labels[me.answer] : title}</h1>
-        {current && !current.online && <p>Verbindung verloren. Platz kurz reserviert …</p>}
+
         <p className="hint">
-          {pos === 0
-            ? 'Sag deine Antwort laut am Tisch.'
-            : pos === 1
-              ? 'Du darfst als Nächstes raten!'
-              : pos > 1
-                ? `Du wartest auf Platz ${pos + 1}`
-                : me?.answer
-                  ? `${labels[me.answer]} · Warte auf die Auflösung.`
-                  : next
-                    ? `Als Nächstes rät ${next.name}`
-                    : current
-                      ? me
-                        ? 'Du kannst dich noch einreihen.'
-                        : 'Bewerte die Antwort.'
-                      : me
-                        ? 'Drück den Buzzer, sobald du es weißt.'
-                        : 'Musik starten und auf den ersten Buzzer warten.'}
+          {current && !current.online
+            ? 'Verbindung verloren. Platz kurz reserviert …'
+            : pos === 0
+              ? 'Sag deine Antwort laut am Tisch.'
+              : pos === 1
+                ? 'Du darfst als Nächstes raten!'
+                : pos > 1
+                  ? `Du wartest auf Platz ${pos + 1}`
+                  : me?.answer
+                    ? `${labels[me.answer]} · Warte auf die Auflösung.`
+                    : next
+                      ? `Als Nächstes rät ${next.name}`
+                      : current
+                        ? me
+                          ? 'Du kannst dich noch einreihen.'
+                          : 'Bewerte die Antwort.'
+                        : me
+                          ? 'Drück den Buzzer, sobald du es weißt.'
+                          : 'Musik starten und auf den ersten Buzzer warten.'}
         </p>
       </div>
       {me ? (
@@ -318,14 +328,14 @@ function Round({ game, me, act }: { game: Game; me?: Player; act: Act }) {
           <>
             <button
               type="button"
-              className={current ? 'primary' : 'buzz'}
+              className="buzz"
               onClick={() => {
                 act({ type: 'buzz', id: me.id });
                 setBuzzerSoundMuted(muted);
                 playBuzzerSound();
               }}
             >
-              {current ? 'Auch buzzern' : 'BUZZ!'}
+              {current ? <span>Auch buzzern</span> : 'BUZZ!'}
             </button>
             <div className="actions">
               <button
@@ -392,7 +402,7 @@ function Table({ session }: { session: Session }) {
   const { game, id, ready, status } = view;
   const me = game?.players.find((p) => p.id === id);
   const pos = id ? game?.queue.indexOf(id) : -1;
-  const focusKey = [game?.phase, game?.queue[0], pos].join('/');
+  const focusKey = [game?.phase, id ? undefined : game?.queue[0], pos].join('/');
   const previous = useRef(focusKey);
   useEffect(() => {
     if (previous.current !== focusKey) {
@@ -438,7 +448,7 @@ function Table({ session }: { session: Session }) {
   return (
     <main className={theme}>
       <header>
-        <span>{name ? me?.name || name : 'Host'}</span>
+        {game && me ? <Profile game={game} me={me} act={act} /> : <span>{name || 'Host'}</span>}
         <b>{game && game.phase !== 'lobby' ? `Runde ${game.round}` : code}</b>
         <button
           type="button"
@@ -491,26 +501,27 @@ function Table({ session }: { session: Session }) {
             </>
           )}
           <Round game={game} me={me} act={act} />
-          {!name && import.meta.env.SPOTIFY_CLIENT_ID && !volatile && <Music game={game} />}
+          {!name && game.phase !== 'end' && game.phase !== 'lobby' && (
+            <button
+              type="button"
+              className="text"
+              onClick={() => {
+                if (confirm('Spiel beenden und Endstand anzeigen?')) act({ type: 'end' });
+              }}
+            >
+              Spiel beenden
+            </button>
+          )}
+          {!name && game.phase !== 'end' && <Settings game={game} act={act} />}
+          {!name && import.meta.env.SPOTIFY_CLIENT_ID && !volatile && (
+            <Music game={game} act={act} />
+          )}
           <Scores game={game} id={id} />
           {!name && game.phase !== 'lobby' && (
-            <>
-              <details>
-                <summary>Mitspieler einladen · {code}</summary>
-                <Invite code={code} />
-              </details>
-              {game.phase !== 'end' && (
-                <button
-                  type="button"
-                  className="text"
-                  onClick={() => {
-                    if (confirm('Spiel beenden und Endstand anzeigen?')) act({ type: 'end' });
-                  }}
-                >
-                  Spiel beenden
-                </button>
-              )}
-            </>
+            <details>
+              <summary>Mitspieler einladen · {code}</summary>
+              <Invite code={code} />
+            </details>
           )}
         </>
       )}
@@ -519,18 +530,18 @@ function Table({ session }: { session: Session }) {
 }
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
-function renderRoute() {
+function renderRoute(notice?: string) {
   const session = route();
   window.scrollTo(0, 0);
   root.render(
     session && session.name !== '' ? (
       <Table key={location.hash} session={session} />
     ) : (
-      <Home key={location.hash} join={session?.code || ''} />
+      <Home notice={notice} key={location.hash} join={session?.code || ''} />
     )
   );
 }
-window.addEventListener('popstate', renderRoute);
+window.addEventListener('popstate', () => renderRoute());
 void callback()
   .catch(() => undefined)
   .then(renderRoute);

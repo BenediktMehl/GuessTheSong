@@ -1,4 +1,4 @@
-import { type Game, initial } from './model';
+import { avatars, type Game, initial } from './model';
 
 const memory = new Map<string, string>();
 export let volatile = false;
@@ -28,7 +28,11 @@ export type Table = { game: Game; seats: Record<string, string> };
 export function restore(code: string): Table {
   try {
     const table = JSON.parse(read(`host:${code}`) || '') as Table;
-    table.game.players = table.game.players.map((p) => ({ ...p, online: false }));
+    table.game.players = table.game.players.map((p, i) => ({
+      ...p,
+      avatar: p.avatar ?? avatars[i % avatars.length],
+      online: false,
+    }));
     return table;
   } catch {
     return { game: initial(), seats: {} };

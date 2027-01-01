@@ -1,6 +1,9 @@
+export const avatars = ['🐮', '🐸', '🦊', '🐙', '🐼', '🦄', '🐵', '🐧', '🐨', '🦖', '🐥', '🦝'];
+
 export type Player = {
   id: string;
   name: string;
+  avatar?: string;
   points: number;
   online: boolean;
   answer?: 'wrong' | 'partial' | 'pass' | 'right';
@@ -8,6 +11,8 @@ export type Player = {
 
 export type Game = {
   phase: 'lobby' | 'play' | 'result' | 'end';
+  target?: number;
+  song?: string;
   round: number;
   sequence: number;
   players: Player[];
@@ -15,6 +20,9 @@ export type Game = {
 };
 
 export type Action =
+  | { type: 'target'; points?: number }
+  | { type: 'profile'; id: string; name: string; avatar: string }
+  | { type: 'reveal'; sequence: number; song: string }
   | { type: 'start' | 'skip' | 'end' | 'reset' }
   | { type: 'buzz' | 'pass' | 'expire' | 'offline' | 'online'; id: string }
   | { type: 'right' | 'partial' | 'wrong'; id: string };
@@ -41,14 +49,16 @@ export function cleanName(input: string) {
 
 function finish(game: Game): Game {
   const full = game.players.some((p) => p.answer === 'right');
+  const players = game.players.map((p) => ({
+    ...p,
+    points: p.points + (p.answer === 'right' ? 1 : !full && p.answer === 'partial' ? 0.5 : 0),
+  }));
+  const target = game.target;
   return {
     ...game,
-    phase: 'result',
+    players,
     queue: [],
-    players: game.players.map((p) => ({
-      ...p,
-      points: p.points + (p.answer === 'right' ? 1 : !full && p.answer === 'partial' ? 0.5 : 0),
-    })),
+    phase: target && players.some((p) => p.points >= target) ? 'end' : 'result',
   };
 }
 
@@ -56,10 +66,42 @@ export function change(game: Game, action: Action): Game {
   const { players, queue, phase } = game;
   const online = players.filter((p) => p.online);
   switch (action.type) {
+    case 'target': {
+      const target = action.points;
+      if (
+        phase === 'end' ||
+        (target !== undefined && (!Number.isSafeInteger(target * 2) || target <= 0))
+      )
+        return game;
+      const updated = { ...game, target };
+      return target && players.some((p) => p.points >= target)
+        ? change(updated, { type: 'end' })
+        : updated;
+    }
+    case 'reveal':
+      return (phase === 'result' || phase === 'end') &&
+        game.sequence === action.sequence &&
+        !game.song &&
+        action.song.trim()
+        ? { ...game, song: action.song.trim() }
+        : game;
+    case 'profile': {
+      const name = cleanName(action.name);
+      const { id, avatar } = action;
+      if (
+        !name ||
+        !avatars.includes(avatar) ||
+        !players.some((p) => p.id === id) ||
+        players.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase())
+      )
+        return game;
+      return { ...game, players: players.map((p) => (p.id === id ? { ...p, name, avatar } : p)) };
+    }
     case 'reset':
       return phase === 'end'
         ? {
             ...initial(),
+            target: game.target,
             sequence: game.sequence,
             players: players.map((p) => ({ ...p, answer: undefined, points: 0 })),
           }
@@ -69,6 +111,7 @@ export function change(game: Game, action: Action): Game {
       return {
         ...game,
         phase: 'play',
+        song: undefined,
         round: game.round + 1,
         sequence: game.sequence + 1,
         players: players.map((p) => ({ ...p, answer: undefined })),

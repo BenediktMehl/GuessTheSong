@@ -46,6 +46,13 @@ export function playBuzzerSound(): void {
   // Try to play MP3 file if one was selected
   if (selectedBuzzerSound && audioElement && audioElement.muted === false) {
     try {
+      // Request media playback where the browser exposes audio routing.
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      try {
+        if (session) session.type = 'playback';
+      } catch {
+        // Continue with the browser default.
+      }
       // Reset the audio to the beginning in case it's still playing
       if (!audioElement.paused) {
         audioElement.pause();

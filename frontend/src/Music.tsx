@@ -1,16 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Game } from './game/model';
+import type { Action, Game } from './game/model';
 import { type Command, Controller, key, login, type Playback } from './spotify';
 
 const time = (ms: number) =>
   `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
-export function Music({ game }: { game: Game }) {
+type Sample = Playback & { received: number };
+function positionAt(sample: Sample, now: number) {
+  return Math.min(
+    sample.duration,
+    sample.position + (sample.playing ? Math.max(0, now - sample.received) : 0)
+  );
+}
+
+export function Music({ game, act }: { game: Game; act: (action: Action) => void }) {
   const [active, setActive] = useState(() => !!sessionStorage.getItem(key));
   const [info, setInfo] = useState(() => sessionStorage.getItem(`${key}-error`) || '');
-  const [state, setState] = useState<Playback>();
+  const [state, setState] = useState<Sample>();
+  const [now, setNow] = useState(performance.now());
+  useEffect(() => {
+    if (!state?.playing) return;
+    const timer = setInterval(() => setNow(performance.now()), 200);
+    return () => clearInterval(timer);
+  }, [state?.playing]);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<number>();
+  const position = state ? (draft ?? positionAt(state, now)) : 0;
   const [controller] = useState(() => new Controller());
   const version = useRef(0);
   const running = useRef(false);
@@ -36,7 +51,20 @@ export function Music({ game }: { game: Game }) {
         .then((result) => {
           if (!valid() || !result) return;
           retrySync.current = false;
-          setState(result);
+          const received = performance.now();
+          setNow(received);
+          setState((previous) => {
+            // Keep the local beat across polls unless playback changed or drift is significant.
+            if (
+              previous?.playing &&
+              result.playing &&
+              previous.uri === result.uri &&
+              previous.device === result.device &&
+              Math.abs(positionAt(previous, received) - result.position) < 1500
+            )
+              return { ...result, position: previous.position, received: previous.received };
+            return { ...result, received };
+          });
           setInfo('');
         })
         .catch((error) => {
@@ -84,7 +112,11 @@ export function Music({ game }: { game: Game }) {
   const jump = (ms: number, relative = false) => {
     if (state) run({ type: 'seek', uri: state.uri, ms, relative });
   };
-  const last = controller.last;
+  const last = active ? controller.last : undefined;
+  useEffect(() => {
+    if (finished && !game.song && last && !last.pending && last.sequence === sequence)
+      act({ type: 'reveal', sequence, song: last.title });
+  }, [finished, game.song, last, sequence, act]);
   return (
     <section className="music">
       {active ? (
@@ -109,13 +141,13 @@ export function Music({ game }: { game: Game }) {
             <>
               <h3>{state.title}</h3>
               <label>
-                Position · {time(draft ?? state.position)} / {time(state.duration)}
+                Position · {time(position)} / {time(state.duration)}
                 <input
                   type="range"
                   min="0"
                   max={Math.max(0, state.duration - 1000)}
                   step="1000"
-                  value={draft ?? state.position}
+                  value={position}
                   disabled={state.disallows.seeking}
                   onChange={(event) => setDraft(event.currentTarget.valueAsNumber)}
                   onPointerUp={(event) => jump(event.currentTarget.valueAsNumber)}
@@ -150,7 +182,7 @@ export function Music({ game }: { game: Game }) {
               </div>
             </>
           )}
-          {finished && last && !last.pending && (
+          {finished && last && last.sequence === sequence && !last.pending && (
             <button type="button" disabled={busy} onClick={() => run({ type: 'replay' })}>
               ↻ Letzten Song wiederholen
               <br />

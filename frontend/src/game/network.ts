@@ -1,5 +1,5 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
-import { type Action, change, cleanName, type Game } from './model';
+import { type Action, avatars, change, cleanName, type Game } from './model';
 import { randomKey, read, restore, save } from './storage';
 
 export type View = { game?: Game; id?: string; status: string; ready: boolean; rejected?: boolean };
@@ -110,9 +110,12 @@ function host(code: string, update: Update, owner: string) {
           }
           id = randomKey();
           table.seats[data.token] = id;
+          const avatar =
+            avatars.find((icon) => !table.game.players.some((p) => p.avatar === icon)) ??
+            avatars[table.game.players.length % avatars.length];
           table.game = {
             ...table.game,
-            players: [...table.game.players, { id, name, online: true, points: 0 }],
+            players: [...table.game.players, { id, name, avatar, online: true, points: 0 }],
           };
         }
         const previous = links.get(id);
@@ -128,6 +131,15 @@ function host(code: string, update: Update, owner: string) {
       }
       if (links.get(id) !== link) return;
       lastSeen.set(link, Date.now());
+      if (
+        data.type === 'profile' &&
+        'name' in data &&
+        typeof data.name === 'string' &&
+        'avatar' in data &&
+        typeof data.avatar === 'string'
+      ) {
+        act({ type: 'profile', id, name: data.name, avatar: data.avatar });
+      }
       if (data.type === 'ping') send(link, { type: 'pong' });
       if (data.type === 'leave') {
         drop();
@@ -322,6 +334,7 @@ function guest(code: string, name: string, update: Update) {
       }
       if (action.type === 'buzz' || action.type === 'pass')
         send(link, { type: action.type, round: game.sequence });
+      if (action.type === 'profile') send(link, action);
       if (action.type === 'offline') send(link, { type: 'leave' });
     },
   };
